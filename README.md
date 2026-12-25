@@ -11,7 +11,7 @@ project is create with `flutter create -t plugin --platforms=linux,macos,windows
 ## Features
 - All platforms: Windows x64(including win7) and arm64, Linux x64 and arm64, [embedded linux](https://github.com/sony/flutter-elinux), macOS, iOS, Android(requires flutter > 3.19 because of minSdk 21) and HarmonyOS 5.0+.
 - You can choose official implementation or this plugin's
-- Optimal render api: d3d11 for windows, metal for macOS/iOS, OpenGL for Linux, Android(Impeller support) and HarmonyOS.
+- Optimal render api: d3d11 for windows, metal for macOS/iOS, OpenGL for Linux, Android(Impeller support) and HarmonyOS. Android and HarmonyOS also support Vulkan.
 - Hardware decoders are enabled by default
 - Dolby Vision including profile 5 and profile 7 FEL support on all platforms
 - Minimal code change for existing [Video Player](https://pub.dev/packages/video_player) apps
@@ -47,6 +47,42 @@ fvp.registerWith(options: {
     }); // windows
 ```
 
+On Android and HarmonyOS, enable Vulkan video rendering with:
+
+```dart
+fvp.registerWith(options: {'vulkan': true});
+```
+
+Vulkan is disabled by default. After the player is initialized, switch Vulkan and OpenGL at runtime:
+
+```dart
+await _controller.setVulkan(true);
+```
+
+`setVulkan` is a no-op on other platforms. The initial value is the `vulkan` option in `registerWith()`. On Android, tunnel mode is unchanged because the decoder renders to the surface directly.
+
+On Android, `VideoViewType.platformView` displays video through a `SurfaceView`. It also supports Vulkan when `vulkan` is enabled:
+
+```dart
+import 'package:video_player/video_player.dart';
+
+fvp.registerWith(options: {'vulkan': true});
+final controller = VideoPlayerController.networkUrl(
+  Uri.parse('https://example.com/video.mp4'),
+  viewType: VideoViewType.platformView,
+);
+```
+
+The default view type is `VideoViewType.textureView`.
+
+On Android, `tunnel` is disabled by default. Enable it to send MediaCodec decoder output directly to the video surface:
+
+```dart
+fvp.registerWith(options: {'tunnel': true});
+```
+
+This works with both texture and platform views. It bypasses the OpenGL or Vulkan video renderer, so `tunnel` takes precedence when both options are enabled. Features that require the renderer, including HDR tone mapping and snapshots, are unavailable, and codec support is more limited. With a platform view, the surface uses the video size instead of the `maxWidth` and `maxHeight` limits; on TVs this can allow video to display at the panel's native resolution even when the UI runs at a lower resolution.
+
 [The document](https://pub.dev/documentation/fvp/latest/fvp/registerWith.html) lists all options for `registerWith()`
 
 ### Error Handling
@@ -70,7 +106,7 @@ Now we also expose this backend player api so you can create your own players ea
 
 ### VideoPlayerController Extensions
 
-With this extension, we can leverage mature `video_player` code without rewriting a new one via backend player api, but gain more features, for example `snapshot()`, `record()`, `fastSeekTo()`, `setExternalSubtitle()`.
+With this extension, we can leverage mature `video_player` code without rewriting a new one via backend player api, but gain more features, for example `snapshot()`, `record()`, `fastSeekTo()`, `setExternalSubtitle()`, `setVulkan()`.
 
 
 ```dart
@@ -100,7 +136,16 @@ FVP_DEPS_SHA256="replace-with-64-character-sha256" \
 flutter build apk
 ```
 
-Replace the SHA-256 placeholder with the archive's 64-character digest. Both options can also be set as CMake cache variables. A non-empty CMake value takes precedence over the corresponding environment variable. When `FVP_DEPS_SHA256` is set, the downloaded archive is verified and the extracted SDK cache is reused only if its recorded checksum matches. `FVP_DEPS_LATEST` is ignored in this mode.
+Replace the SHA-256 placeholder with the archive's 64-character digest. When the release names the archive differently, set `FVP_DEPS_ARCHIVE` to that file name. For example, [mdk-sdk GitHub releases](https://github.com/wang-bin/mdk-sdk/releases) publish the Windows x64 archive as `mdk-sdk-windows-x64-vs2026.7z`:
+
+```bash
+FVP_DEPS_URL=https://github.com/wang-bin/mdk-sdk/releases/download/vX.Y.Z \
+FVP_DEPS_ARCHIVE=mdk-sdk-windows-x64-vs2026.7z \
+FVP_DEPS_SHA256="replace-with-64-character-sha256" \
+flutter build windows
+```
+
+These options can also be set as CMake cache variables. A non-empty CMake value takes precedence over the corresponding environment variable. When `FVP_DEPS_SHA256` is set, the downloaded archive is verified and the extracted SDK cache is reused only if its recorded checksum matches. `FVP_DEPS_LATEST` is ignored in this mode.
 
 
 # Design
